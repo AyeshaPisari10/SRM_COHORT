@@ -999,9 +999,10 @@ class RiskEngine:
                 if any(kw in _blob(a) for kw in GEO_NEGATIVE_KEYWORDS)
                 and not any(kw in _blob(a) for kw in WAR_CONFLICT_KEYWORDS)
             )
-            # Queries already bias toward conflict terms; damp multipliers + volume bonus so scores are not pegged at 100.
-            raw = war_hits * 11.0 + sec_hits * 5.0
-            score = 0.0 if not articles else min(100.0, raw + min(6.0, float(len(articles)) * 0.22))
+            war_hits = min(war_hits, 5)
+            sec_hits = min(sec_hits, 8)
+            raw = war_hits * 4.0 + sec_hits * 2.0
+            score = 0.0 if not articles else min(100.0, (raw / 40.0) * 100.0)
             news = [{"title": a.get("title", ""), "source": a.get("source", {}).get("title", "")} for a in articles[:5]]
             logger.debug("GEO_NEWS [%s] %d articles, war=%d sec=%d → score=%.2f",
                           country, len(articles), war_hits, sec_hits, score)

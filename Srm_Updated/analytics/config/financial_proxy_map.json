@@ -103,9 +103,9 @@
     "lead_time_risk": 0.08
   },
   "risk_levels": {
-    "LOW":      { "min": 0,  "max": 18 },
-    "MEDIUM":   { "min": 18, "max": 40 },
-    "HIGH":     { "min": 40, "max": 48 },
-    "CRITICAL": { "min": 48, "max": 100.001 }
+    "LOW":      { "min": 0,  "max": 35 },
+    "MEDIUM":   { "min": 35, "max": 52 },
+    "HIGH":     { "min": 52, "max": 68 },
+    "CRITICAL": { "min": 68, "max": 100.001 }
   }
 }

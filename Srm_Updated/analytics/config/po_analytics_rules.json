@@ -194,10 +194,10 @@
       "dependency":  0.25
     },
     "risk_levels": {
-      "LOW":      { "min": 0,    "max": 22 },
-      "MEDIUM":   { "min": 22,   "max": 31.25 },
-      "HIGH":     { "min": 31.25,"max": 34 },
-      "CRITICAL": { "min": 34,   "max": 100.001 }
+      "LOW":      { "min": 0,    "max": 40 },
+      "MEDIUM":   { "min": 40,   "max": 54 },
+      "HIGH":     { "min": 54,   "max": 68 },
+      "CRITICAL": { "min": 68,   "max": 100.001 }
     }
   },
   "geopolitical_settings": {

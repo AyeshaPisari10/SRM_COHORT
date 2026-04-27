@@ -108,21 +108,20 @@ COUNTRY_SEARCH_ALIASES: dict[str, tuple[str, ...]] = {
     "SWEDEN": ("swedish", "stockholm", "gothenburg"),
 }
 
-# Stronger weight on war / disaster (time-varying) so live headlines and GDACS move the composite.
+# News = signal, not sole driver; weather = stable anchor for realistic 0–100 spread.
 GEO_WEIGHTS = {
-    "news_sentiment_risk":  0.46,
-    "disaster_alert_risk":  0.30,
-    "earthquake_risk":      0.12,
-    "weather_severity_risk": 0.12,
+    "news_sentiment_risk":  0.10,
+    "disaster_alert_risk":  0.25,
+    "earthquake_risk":      0.25,
+    "weather_severity_risk": 0.40,
 }
 
-# Band widths: blended scores often sit in the high-20s–high-30s; slightly lower HIGH/CRITICAL
-# cutoffs yield a realistic tail in HIGH without labeling the whole portfolio CRITICAL.
+# UI-aligned: most portfolio in MEDIUM, visible HIGH, rare CRITICAL.
 GEO_RISK_LEVELS = {
-    "LOW":      {"min": 0,  "max": 50},
-    "MEDIUM":   {"min": 50, "max": 70},
-    "HIGH":     {"min": 70, "max": 80},
-    "CRITICAL": {"min": 80, "max": 100.001},
+    "LOW":      {"min": 0,  "max": 20},
+    "MEDIUM":   {"min": 20, "max": 35},
+    "HIGH":     {"min": 35, "max": 55},
+    "CRITICAL": {"min": 55, "max": 100.001},
 }
 
 # Structural / concentration prior (0–100) blended with live feeds in blend_live_geo_score.
@@ -175,10 +174,11 @@ def _structural_geo_prior(country: str) -> float:
 
 
 def blend_live_geo_score(composite_live: float, country: str) -> tuple[float, float, float]:
-    """Return (blended_score, structural_prior, live_component) all capped 0–100."""
+    """Return (blended_score, structural_prior, live_component). Blended is capped 0–75 (no tail saturation)."""
     live = max(0.0, min(100.0, float(composite_live)))
     prior = _structural_geo_prior(country)
-    blended = round(min(100.0, 0.62 * live + 0.38 * prior), 2)
+    blended = round(min(100.0, 0.55 * live + 0.45 * prior), 2)
+    blended = min(75.0, blended)
     return blended, round(prior, 2), round(live, 2)
 
 
@@ -193,10 +193,10 @@ def geo_components_with_quiet_feed_floor(
     pr = _structural_geo_prior(country)
     out = {k: float(v) for k, v in components.items()}
     if out.get("disaster_alert_risk", 0) < 0.5:
-        floor_d = min(16.0, max(5.5, pr * 0.36))
+        floor_d = min(8.0, max(3.0, pr * 0.20))
         out["disaster_alert_risk"] = max(out.get("disaster_alert_risk", 0), floor_d)
     if out.get("news_sentiment_risk", 0) < 0.5:
-        floor_w = min(18.0, max(6.0, pr * 0.42))
+        floor_w = min(8.0, max(3.0, pr * 0.20))
         out["news_sentiment_risk"] = max(out.get("news_sentiment_risk", 0), floor_w)
     return {k: round(v, 2) for k, v in out.items()}
 
@@ -521,16 +521,20 @@ def _fetch_news_score(country: str) -> tuple[float, list[dict]]:
             return ((a.get("title") or "") + " " + (a.get("summary") or "")).lower()
 
         war_hits = 0
-        secondary_hits = 0
         for a in articles:
             b = _blob(a)
             if any(kw in b for kw in WAR_CONFLICT_KEYWORDS):
                 war_hits += 1
-            elif any(kw in b for kw in NEGATIVE_KEYWORDS):
-                secondary_hits += 1
-
-        raw = war_hits * 19.0 + secondary_hits * 7.0
-        score = 0.0 if not articles else min(100.0, raw + min(12.0, float(len(articles)) * 0.45))
+        sec_hits = sum(
+            1
+            for a in articles
+            if any(kw in _blob(a) for kw in NEGATIVE_KEYWORDS)
+            and not any(kw in _blob(a) for kw in WAR_CONFLICT_KEYWORDS)
+        )
+        war_hits = min(war_hits, 5)
+        sec_hits = min(sec_hits, 8)
+        raw = war_hits * 4.0 + sec_hits * 2.0
+        score = 0.0 if not articles else min(100.0, (raw / 40.0) * 100.0)
 
         news = [
             {

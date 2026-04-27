@@ -9,18 +9,18 @@ export function normalizeLevel(raw: unknown): keyof RiskDist | '' {
 
 /** Aligned with analytics/config/financial_proxy_map.json risk_levels */
 const FIN_BANDS: { k: keyof RiskDist; lo: number; hi: number }[] = [
-  { k: 'LOW', lo: 0, hi: 18 },
-  { k: 'MEDIUM', lo: 18, hi: 40 },
-  { k: 'HIGH', lo: 40, hi: 48 },
-  { k: 'CRITICAL', lo: 48, hi: 100.001 },
+  { k: 'LOW', lo: 0, hi: 35 },
+  { k: 'MEDIUM', lo: 35, hi: 52 },
+  { k: 'HIGH', lo: 52, hi: 68 },
+  { k: 'CRITICAL', lo: 68, hi: 100.001 },
 ]
 
 /** Aligned with analytics/geopolitical_risk.py GEO_RISK_LEVELS (fallback when level missing) */
 const GEO_BANDS: { k: keyof RiskDist; lo: number; hi: number }[] = [
-  { k: 'LOW', lo: 0, hi: 50 },
-  { k: 'MEDIUM', lo: 50, hi: 70 },
-  { k: 'HIGH', lo: 70, hi: 80 },
-  { k: 'CRITICAL', lo: 80, hi: 100.001 },
+  { k: 'LOW', lo: 0, hi: 20 },
+  { k: 'MEDIUM', lo: 20, hi: 35 },
+  { k: 'HIGH', lo: 35, hi: 55 },
+  { k: 'CRITICAL', lo: 55, hi: 100.001 },
 ]
 
 function levelFromScoreBands(score: number, bands: { k: keyof RiskDist; lo: number; hi: number }[]): keyof RiskDist {
