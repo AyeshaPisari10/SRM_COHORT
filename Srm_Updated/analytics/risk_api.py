@@ -576,9 +576,25 @@ class RiskEngine:
         weights = self.proxy_cfg["financial_risk_weights"]
         levels = self.proxy_cfg["risk_levels"]
         components, composite = self._score_financial(yf_data, fh_data, weights)
+
+        from analytics.cohort_risk_levels import (  # noqa: PLC0415
+            is_cohort_level_mode,
+            level_from_cohort_bands,
+            read_cohort_bands_file,
+            read_financial_cohort_config,
+        )
+
+        _cfg_dir = _SRM_ROOT / "analytics" / "config"
+        fmode, _ = read_financial_cohort_config(_cfg_dir)
+        level = _risk_level(composite, levels) if composite is not None else "DATA_UNAVAILABLE"
+        if is_cohort_level_mode(fmode) and composite is not None:
+            bands_payload = read_cohort_bands_file(_SRM_ROOT / "analytics_output")
+            c_lv = level_from_cohort_bands(float(composite), "financial", bands_payload)
+            if c_lv:
+                level = c_lv
         logger.info("FINANCIAL [%s] components=%s → score=%.2f, level=%s",
                      supplier_id, {k: round(v, 2) for k, v in components.items() if v is not None},
-                     composite or 0, _risk_level(composite, levels) if composite else "N/A")
+                     composite or 0, level if composite else "N/A")
 
         out = {
             **info,
@@ -587,7 +603,7 @@ class RiskEngine:
             "mapping_reason": reason,
             "components": {k: v for k, v in components.items() if v is not None},
             "financial_risk_score": composite,
-            "financial_risk_level": _risk_level(composite, levels) if composite is not None else "DATA_UNAVAILABLE",
+            "financial_risk_level": level,
             "yfinance_data": {k: v for k, v in (yf_data or {}).items() if k != "ticker"},
             "finnhub_data": {
                 "total_articles": fh_data.get("total_articles", 0) if fh_data else 0,
@@ -823,6 +839,21 @@ class RiskEngine:
 
         composite_live = round(sum(components[k] * w[k] for k in w), 2)
         composite, prior, live_c = blend_live_geo_score(composite_live, str(country or ""))
+        from analytics.cohort_risk_levels import (  # noqa: PLC0415
+            is_cohort_level_mode,
+            level_from_cohort_bands,
+            read_cohort_bands_file,
+            read_geopolitical_level_mode,
+        )
+
+        _cfg_dir = _SRM_ROOT / "analytics" / "config"
+        geo_level = _risk_level(composite, levels)
+        if is_cohort_level_mode(read_geopolitical_level_mode(_cfg_dir)):
+            c_lv = level_from_cohort_bands(
+                float(composite), "geopolitical", read_cohort_bands_file(_SRM_ROOT / "analytics_output"),
+            )
+            if c_lv:
+                geo_level = c_lv
         logger.info(
             "GEO [%s] components=%s → live=%.2f prior=%.2f blended=%.2f level=%s",
             country,
@@ -830,14 +861,14 @@ class RiskEngine:
             live_c,
             prior,
             composite,
-            _risk_level(composite, levels),
+            geo_level,
         )
 
         out = {
             **info,
             "components": components,
             "geopolitical_risk_score": composite,
-            "geopolitical_risk_level": _risk_level(composite, levels),
+            "geopolitical_risk_level": geo_level,
             "structural_geo_prior": prior,
             "geopolitical_live_component": live_c,
             "live_data": {

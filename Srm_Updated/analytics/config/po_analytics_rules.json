@@ -1,6 +1,10 @@
 {
   "schema_version": "1.0",
   "description": "PO-derived KPIs, scores, and rules. Paths are relative to Srm_Updated. Key final_data_dir is the folder of input CSVs (here: Processed_data).",
+  "cohort_risk": {
+    "default_cohort_target_fractions": { "LOW": 0.23, "MEDIUM": 0.37, "HIGH": 0.20, "CRITICAL": 0.20 },
+    "description": "Target share of suppliers in each level when a pillar uses cohort_percentile (sort by score, allocate counts with largest remainder; not per-supplier IDs)."
+  },
   "paths": {
     "final_data_dir": "Processed_data",
     "output_dir": "analytics_output"
@@ -186,13 +190,15 @@
     }
   },
   "overall_risk": {
-    "description": "Composite risk from all four pillars. Bands calibrated for ~5 CRITICAL, ~10 HIGH, remainder in MEDIUM/LOW.",
+    "description": "Composite risk from all four pillars. Default: cohort-based levels (target ~23% LOW / ~37% MEDIUM / ~20% HIGH / ~20% CRITICAL). risk_levels used only when level_assignment is absolute.",
     "weights": {
       "performance": 0.30,
       "financial":   0.25,
       "geopolitical": 0.20,
       "dependency":  0.25
     },
+    "level_assignment": "cohort_percentile",
+    "cohort_target_fractions": { "LOW": 0.23, "MEDIUM": 0.37, "HIGH": 0.20, "CRITICAL": 0.20 },
     "risk_levels": {
       "LOW":      { "min": 0,    "max": 40 },
       "MEDIUM":   { "min": 40,   "max": 54 },
@@ -202,7 +208,8 @@
   },
   "geopolitical_settings": {
     "level_assignment": "cohort_percentile",
-    "level_assignment_description": ""
+    "cohort_target_fractions": { "LOW": 0.23, "MEDIUM": 0.37, "HIGH": 0.20, "CRITICAL": 0.20 },
+    "level_assignment_description": "Labels from score rank within the portfolio (see cohort_risk.default_cohort_target_fractions). Absolute GEO_RISK_LEVELS apply only when level_assignment is absolute."
   },
   "rules": [
     {

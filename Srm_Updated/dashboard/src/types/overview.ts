@@ -28,6 +28,8 @@ export interface SupplierRow {
 
 export interface OverviewMeta {
   overview_generated_at?: string
+  /** Snapshot of cohort min/max score per level + target_fractions (when cohort assignment is on). */
+  cohort_risk_bands?: Record<string, unknown>
   refresh_scope?: string
   /** Count of suppliers for which live financial + geo were applied (when live_fin_geo=1). */
   live_fin_geo_applied?: number

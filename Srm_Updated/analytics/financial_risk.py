@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from analytics import ssl_compat
+from analytics.cohort_risk_levels import assign_cohort_levels_list, is_cohort_level_mode, read_financial_cohort_config
 
 logger = logging.getLogger(__name__)
 
@@ -368,6 +369,13 @@ def calculate_financial_risk(
         })
 
     df = pd.DataFrame(rows)
+    fmode, ffrac = read_financial_cohort_config(config_dir)
+    if is_cohort_level_mode(fmode):
+        df["financial_risk_level"] = assign_cohort_levels_list(
+            pd.to_numeric(df["financial_risk_score"], errors="coerce"),
+            list(ffrac),
+            na_label="DATA_UNAVAILABLE",
+        )
     available = df[df["financial_risk_level"] != "DATA_UNAVAILABLE"]
     logger.info(
         "Financial risk (LIVE): %d scored, %d unavailable. Distribution: %s",

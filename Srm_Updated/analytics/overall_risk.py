@@ -9,6 +9,8 @@ from typing import Any
 
 import pandas as pd
 
+from analytics.cohort_risk_levels import assign_cohort_levels_list, is_cohort_level_mode, normalize_cohort_fractions
+
 logger = logging.getLogger(__name__)
 
 
@@ -79,9 +81,18 @@ def calculate_overall_risk(
 
     merged["overall_risk_score"] = overall_scores
 
-    merged["overall_risk_level"] = merged["overall_risk_score"].apply(
-        lambda s: _risk_level(s, levels) if pd.notna(s) else "DATA_UNAVAILABLE"
-    )
+    omode = str(overall_cfg.get("level_assignment") or "absolute").strip().lower()
+    if is_cohort_level_mode(omode):
+        fr = normalize_cohort_fractions(overall_cfg.get("cohort_target_fractions"))
+        merged["overall_risk_level"] = assign_cohort_levels_list(
+            pd.to_numeric(merged["overall_risk_score"], errors="coerce"),
+            list(fr),
+            na_label="DATA_UNAVAILABLE",
+        )
+    else:
+        merged["overall_risk_level"] = merged["overall_risk_score"].apply(
+            lambda s: _risk_level(s, levels) if pd.notna(s) else "DATA_UNAVAILABLE"
+        )
 
     logger.info(
         "Overall risk: %s",

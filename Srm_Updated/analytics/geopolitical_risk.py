@@ -23,6 +23,11 @@ from typing import Any
 import pandas as pd
 
 from analytics import ssl_compat
+from analytics.cohort_risk_levels import (
+    assign_cohort_levels_list,
+    is_cohort_level_mode,
+    read_geopolitical_cohort_fractions,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -219,54 +224,9 @@ def _geo_level_mode_from_config(config_dir: Any) -> str:
         with open(p, encoding="utf-8") as f:
             rules = json.load(f)
         mode = str((rules.get("geopolitical_settings") or {}).get("level_assignment") or "absolute").strip().lower()
-        return mode if mode in ("absolute", "cohort_percentile") else "absolute"
+        return mode if mode in ("absolute", "cohort_percentile", "cohort_distribution") else "absolute"
     except Exception:
         return "absolute"
-
-
-def _cohort_quartile_levels(scores: pd.Series) -> list[str]:
-    """
-    Assign LOW/MEDIUM/HIGH/CRITICAL by rank quartiles (break ties with 'first').
-    When all scores are identical, falls back to absolute GEO_RISK_LEVELS per row.
-    """
-    s = pd.to_numeric(scores, errors="coerce")
-    idx = s.index.tolist()
-    valid_mask = s.notna()
-    n = int(valid_mask.sum())
-    out: list[str] = ["LOW"] * len(s)
-    if n == 0:
-        return out
-    if n == 1:
-        i = s.index[valid_mask][0]
-        pos = idx.index(i)
-        v = float(s.loc[i])
-        out[pos] = _risk_level(v, GEO_RISK_LEVELS)
-        return out
-    rk = s.rank(method="first", ascending=True)
-    vals = s.dropna().unique()
-    if len(vals) == 1:
-        v0 = float(vals[0])
-        lvl = _risk_level(v0, GEO_RISK_LEVELS)
-        for pos, row_i in enumerate(idx):
-            if bool(valid_mask.loc[row_i]):
-                out[pos] = lvl
-        return out
-    denom = float(n - 1)
-    for row_i in idx:
-        if not valid_mask.loc[row_i]:
-            continue
-        pos = idx.index(row_i)
-        r = float(rk.loc[row_i])
-        pr = (r - 1.0) / denom
-        if pr <= 0.25:
-            out[pos] = "LOW"
-        elif pr <= 0.5:
-            out[pos] = "MEDIUM"
-        elif pr <= 0.75:
-            out[pos] = "HIGH"
-        else:
-            out[pos] = "CRITICAL"
-    return out
 
 
 def apply_cohort_geo_levels_to_overview_rows(rows: list[dict], *, config_dir: Any) -> None:
@@ -275,7 +235,7 @@ def apply_cohort_geo_levels_to_overview_rows(rows: list[dict], *, config_dir: An
     when geopolitical_settings.level_assignment is cohort_percentile. Keeps UI/pipeline aligned
     (absolute GEO_RISK_LEVELS from live/backfill would otherwise label almost everyone LOW).
     """
-    if _geo_level_mode_from_config(config_dir) != "cohort_percentile":
+    if not is_cohort_level_mode(_geo_level_mode_from_config(config_dir)):
         return
     valid_idx: list[int] = []
     vals: list[float] = []
@@ -293,8 +253,10 @@ def apply_cohort_geo_levels_to_overview_rows(rows: list[dict], *, config_dir: An
         vals.append(fv)
     if not vals:
         return
+    cdir = Path(str(config_dir)) if config_dir is not None else Path(".")
+    fr = read_geopolitical_cohort_fractions(cdir)
     s = pd.Series(vals)
-    level_list = _cohort_quartile_levels(s)
+    level_list = assign_cohort_levels_list(s, list(fr), na_label="LOW")
     for j, row_i in enumerate(valid_idx):
         rows[row_i]["geopolitical_risk_level"] = level_list[j]
 
@@ -622,9 +584,14 @@ def calculate_geopolitical_risk(
 
     df = pd.DataFrame(rows)
     mode = _geo_level_mode_from_config(config_dir)
-    if mode == "cohort_percentile":
-        df["geopolitical_risk_level"] = _cohort_quartile_levels(df["geopolitical_risk_score"])
-        logger.info("Geopolitical levels: cohort_percentile (quartiles on absolute scores)")
+    if is_cohort_level_mode(mode):
+        frl = list(read_geopolitical_cohort_fractions(Path(str(config_dir)) if config_dir is not None else Path(".")))
+        df["geopolitical_risk_level"] = assign_cohort_levels_list(
+            df["geopolitical_risk_score"],
+            frl,
+            na_label="LOW",
+        )
+        logger.info("Geopolitical levels: %s (cohort target fractions, score-sorted)", mode)
     else:
         df["geopolitical_risk_level"] = df["geopolitical_risk_score"].map(
             lambda x: _risk_level(float(x), GEO_RISK_LEVELS) if pd.notna(x) else "LOW",

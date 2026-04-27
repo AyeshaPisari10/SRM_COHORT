@@ -152,15 +152,15 @@ export default function MethodologyPanel({
                   )
                 })}
               </div>
-              {levelAssignment === 'cohort_percentile' && activeRisk === 'geopolitical' ? (
+              {(levelAssignment === 'cohort_percentile' || levelAssignment === 'cohort_distribution') &&
+              (activeRisk === 'geopolitical' || activeRisk === 'financial' || activeRisk === 'overall') ? (
                 <p className="mt-2 text-xs text-amber-900/90 leading-relaxed bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-                  <span className="font-semibold">How labels are assigned:</span> this deployment uses{' '}
-                  <span className="font-mono text-[11px]">cohort_percentile</span> — each supplier’s LOW/MEDIUM/HIGH/CRITICAL
-                  badge is based on <strong>rank within the current portfolio refresh</strong> (quartiles), not the numeric
-                  cutoffs above. The 0–100 <strong>score</strong> is still the same live composite (see code:{' '}
-                  <span className="font-mono text-[10px]">GEO_RISK_LEVELS</span> maps score→level only when{' '}
-                  <span className="font-mono text-[11px]">level_assignment</span> is{' '}
-                  <span className="font-mono text-[11px]">absolute</span>).
+                  <span className="font-semibold">How labels are assigned:</span> this pillar uses{' '}
+                  <span className="font-mono text-[11px]">{levelAssignment || 'cohort_percentile'}</span> — badges follow{' '}
+                  <strong>rank within the current supplier portfolio</strong> (after each refresh or batch run) with
+                  <strong> target mix</strong> from <span className="font-mono text-[10px]">cohort_target_fractions</span> in
+                  config (default ≈ 23% LOW, 37% MEDIUM, 20% HIGH, 20% CRITICAL). The 0–100 <strong>score</strong> is
+                  unchanged; the numeric bands shown above apply only if <span className="font-mono text-[10px]">level_assignment</span> is <span className="font-mono text-[10px]">absolute</span>.
                 </p>
               ) : null}
               {levelNote.trim() ? (

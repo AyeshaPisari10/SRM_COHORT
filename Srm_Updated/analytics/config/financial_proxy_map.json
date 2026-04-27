@@ -102,6 +102,9 @@
     "spend_volatility_risk": 0.10,
     "lead_time_risk": 0.08
   },
+  "level_assignment": "cohort_percentile",
+  "cohort_target_fractions": { "LOW": 0.23, "MEDIUM": 0.37, "HIGH": 0.20, "CRITICAL": 0.20 },
+  "level_assignment_description": "Financial labels from score rank within the portfolio (see po_analytics_rules.json cohort_risk). risk_levels below apply only when level_assignment is absolute.",
   "risk_levels": {
     "LOW":      { "min": 0,  "max": 35 },
     "MEDIUM":   { "min": 35, "max": 52 },

@@ -74,6 +74,13 @@ from analytics import srm_scheduler  # noqa: E402
 from analytics import srm_store  # noqa: E402
 from analytics import supplier_risk_diff  # noqa: E402
 from analytics import warehouse_mirror  # noqa: E402
+from analytics.cohort_risk_levels import (  # noqa: E402
+    apply_cohort_financial_levels_to_overview_rows,
+    apply_cohort_overall_levels_to_overview_rows,
+    is_cohort_level_mode,
+    read_overall_cohort_config,
+    snapshot_and_write_cohort_artifacts,
+)
 from analytics.geopolitical_risk import (  # noqa: E402
     GEO_RISK_LEVELS,
     GEO_WEIGHTS,
@@ -317,6 +324,8 @@ engine = RiskEngine(srm_root=_HERE)
 # Pre-compute overview data (performance + dependency from PO; financial/geo are live)
 _overview_cache: dict | None = None
 _overview_cache_ts: float | None = None
+_overall_cohort_mode_cache: bool | None = None
+_overall_cohort_config_mtime: float = 0.0
 
 
 def _safe(v):
@@ -421,6 +430,33 @@ def _overall_level_from_score(score: float) -> str:
     return "CRITICAL"
 
 
+def _overview_uses_cohort_levels() -> bool:
+    """
+    True when `overall_risk.level_assignment` is cohort_percentile (same source as
+    `read_overall_cohort_config` in the analytics pipeline / apply_cohort_overall_levels).
+    Cached on po_analytics_rules.json mtime so batch + live merge do not re-read 100+ times.
+    """
+    global _overall_cohort_mode_cache, _overall_cohort_config_mtime
+    path = _HERE / "analytics" / "config" / "po_analytics_rules.json"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return False
+    if _overall_cohort_mode_cache is not None and mtime == _overall_cohort_config_mtime:
+        return _overall_cohort_mode_cache
+    mode, _ = read_overall_cohort_config(path.parent)
+    _overall_cohort_mode_cache = is_cohort_level_mode(mode)
+    _overall_cohort_config_mtime = mtime
+    logger.info("Overall level_assignment mode: %s (cohort=%s)", mode, _overall_cohort_mode_cache)
+    return _overall_cohort_mode_cache
+
+
+def _invalidate_overall_cohort_config_cache() -> None:
+    global _overall_cohort_mode_cache, _overall_cohort_config_mtime
+    _overall_cohort_mode_cache = None
+    _overall_cohort_config_mtime = 0.0
+
+
 def _blend_overall(p, f, g, d) -> tuple[float | None, str]:
     w = _get_overall_blend_weights()
     parts: dict[str, float] = {}
@@ -482,7 +518,13 @@ def _parse_supplier_ids_query() -> tuple[bool, set[str]]:
     return True, set(parts)
 
 
-def _apply_fin_geo_result_to_row(row: dict, fin: dict | None, geo: dict | None) -> None:
+def _apply_fin_geo_result_to_row(
+    row: dict,
+    fin: dict | None,
+    geo: dict | None,
+    *,
+    cohort_overall: bool = False,
+) -> None:
     """Merge live fin/geo dicts into one supplier row and recompute overall."""
     if fin and not fin.get("error"):
         # Only overwrite when live produced a numeric score — else keep batch/CSV financial fields.
@@ -509,8 +551,11 @@ def _apply_fin_geo_result_to_row(row: dict, fin: dict | None, geo: dict | None) 
     ov, ol = _blend_overall(p, f, g, d)
     if ov is not None:
         row["overall_risk_score"] = ov
-        row["overall_risk_level"] = ol
-    elif row.get("overall_risk_score") is not None:
+        if not cohort_overall:
+            row["overall_risk_level"] = ol
+        else:
+            row["overall_risk_level"] = ""
+    elif row.get("overall_risk_score") is not None and not cohort_overall:
         try:
             row["overall_risk_level"] = _overall_level_from_score(float(row["overall_risk_score"]))
         except (TypeError, ValueError):
@@ -575,6 +620,7 @@ def _apply_live_fin_geo_to_rows(rows: list[dict], scope_ids: set[str]) -> tuple[
                     logger.exception("live geopolitical fetch failed for %s", sid)
                     geo_by_sid_fallback[sid] = None
 
+    cohort_overall = _overview_uses_cohort_levels()
     n = 0
     for sid in scope_list:
         row = row_by_sid[sid]
@@ -584,7 +630,7 @@ def _apply_live_fin_geo_to_rows(rows: list[dict], scope_ids: set[str]) -> tuple[
             geo = geo_by_country.get(ck)
         else:
             geo = geo_by_sid_fallback.get(sid)
-        _apply_fin_geo_result_to_row(row, fin, geo)
+        _apply_fin_geo_result_to_row(row, fin, geo, cohort_overall=cohort_overall)
         n += 1
 
     extras: dict[str, Any] = {
@@ -621,6 +667,8 @@ def _apply_batch_scores_to_rows(rows: list[dict]) -> None:
     if gmap:
         merged_from.append("geopolitical_risk.csv")
 
+    cohort_overall = _overview_uses_cohort_levels()
+
     for row in rows:
         sid = str(row.get("supplier_id", "")).strip()
         sc = smap.get(sid) or {}
@@ -629,7 +677,11 @@ def _apply_batch_scores_to_rows(rows: list[dict]) -> None:
 
         if sc:
             row["overall_risk_score"] = _safe(sc.get("overall_risk_score"))
-            row["overall_risk_level"] = _safe_level(sc.get("overall_risk_level"))
+            # Cohort mode: do not trust CSV / absolute labels — apply_cohort_overall_levels re-derives from scores.
+            if not cohort_overall:
+                row["overall_risk_level"] = _safe_level(sc.get("overall_risk_level"))
+            else:
+                row["overall_risk_level"] = ""
             row["financial_risk_score"] = _safe(sc.get("financial_risk_score"))
             row["financial_risk_level"] = _safe_level(sc.get("financial_risk_level"))
             row["geopolitical_risk_score"] = _safe(sc.get("geopolitical_risk_score"))
@@ -659,18 +711,23 @@ def _apply_batch_scores_to_rows(rows: list[dict]) -> None:
             ov, ol = _blend_overall(p, f, g, d)
             if ov is not None:
                 row["overall_risk_score"] = ov
-                row["overall_risk_level"] = ol
-        elif not row.get("overall_risk_level") and row.get("overall_risk_score") is not None:
-            row["overall_risk_level"] = _overall_level_from_score(float(row["overall_risk_score"]))
+                if not cohort_overall:
+                    row["overall_risk_level"] = ol
+                else:
+                    row["overall_risk_level"] = ""
+        elif (not row.get("overall_risk_level")) and row.get("overall_risk_score") is not None:
+            if not cohort_overall:
+                row["overall_risk_level"] = _overall_level_from_score(float(row["overall_risk_score"]))
 
-    for row in rows:
-        ov = row.get("overall_risk_score")
-        if ov is None:
-            continue
-        try:
-            row["overall_risk_level"] = _overall_level_from_score(float(ov))
-        except (TypeError, ValueError):
-            pass
+    if not cohort_overall:
+        for row in rows:
+            ov = row.get("overall_risk_score")
+            if ov is None:
+                continue
+            try:
+                row["overall_risk_level"] = _overall_level_from_score(float(ov))
+            except (TypeError, ValueError):
+                pass
 
     if merged_from:
         logger.info("Batch score merge: %s (%d supplier rows)", ", ".join(merged_from), len(rows))
@@ -945,6 +1002,9 @@ def _build_overview(
 
     _backfill_financial_geopolitical_levels(rows)
     apply_cohort_geo_levels_to_overview_rows(rows, config_dir=_HERE / "analytics" / "config")
+    apply_cohort_financial_levels_to_overview_rows(rows, config_dir=_HERE / "analytics" / "config")
+    apply_cohort_overall_levels_to_overview_rows(rows, config_dir=_HERE / "analytics" / "config")
+    cohort_snap = snapshot_and_write_cohort_artifacts(rows, config_dir=_HERE / "analytics" / "config")
 
     all_classes = sorted({c for r in rows for c in r.get("material_classes", []) if c and str(c) != "nan"})
     all_subclasses = sorted({c for r in rows for c in r.get("material_subclasses", []) if c and str(c) != "nan"})
@@ -968,6 +1028,7 @@ def _build_overview(
         },
         "meta": {
             "overview_generated_at": generated_at,
+            "cohort_risk_bands": cohort_snap,
             "refresh_scope": (
                 "Operational & dependency scores from PO data (static until PO refresh). "
                 "Financial: parallel with bounded workers; geopolitical: one sequence per country, "
@@ -1040,6 +1101,7 @@ def overview():
         _overview_cache_ts = None
         _overall_risk_levels_cache = None
         _overall_blend_weights_cache = None
+        _invalidate_overall_cohort_config_cache()
         logger.info("Overview cache cleared (refresh request)")
     data = _build_overview(
         live_fin_geo=live_fin_geo,
@@ -1609,6 +1671,10 @@ def _load_methodology_dict() -> dict:
             "data_source": "yfinance (live) + Finnhub (live)",
             "weights": fw,
             "risk_levels": proxy["risk_levels"],
+            "level_assignment": proxy.get("level_assignment"),
+            "cohort_target_fractions": proxy.get("cohort_target_fractions")
+            or (rules.get("cohort_risk") or {}).get("default_cohort_target_fractions"),
+            "level_assignment_description": proxy.get("level_assignment_description"),
             "components": [
                 {
                     "id": "debt_risk",
@@ -1666,6 +1732,8 @@ def _load_methodology_dict() -> dict:
                     "level_assignment_description": (rules.get("geopolitical_settings") or {}).get(
                         "level_assignment_description"
                     ),
+                    "cohort_target_fractions": (rules.get("geopolitical_settings") or {}).get("cohort_target_fractions")
+                    or (rules.get("cohort_risk") or {}).get("default_cohort_target_fractions"),
                 }
                 if isinstance(rules.get("geopolitical_settings"), dict)
                 else {}
@@ -1718,6 +1786,9 @@ def _load_methodology_dict() -> dict:
                 "(about 30% / 25% / 20% / 25%). If one pillar has no score yet, its share is spread across the pillars "
                 "that do have data so the weights still add to 100%."
             ),
+            "level_assignment": (rules.get("overall_risk") or {}).get("level_assignment"),
+            "cohort_target_fractions": (rules.get("overall_risk") or {}).get("cohort_target_fractions")
+            or (rules.get("cohort_risk") or {}).get("default_cohort_target_fractions"),
             "components": [
                 {
                     "id": k,

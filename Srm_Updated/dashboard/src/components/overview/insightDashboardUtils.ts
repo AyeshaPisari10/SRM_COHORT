@@ -7,7 +7,7 @@ export function normalizeLevel(raw: unknown): keyof RiskDist | '' {
   return ''
 }
 
-/** Aligned with analytics/config/financial_proxy_map.json risk_levels */
+/** Fallback only when `financial_risk_level` is missing. With cohort_percentile, API sends levels; absolute bands in financial_proxy_map.json. */
 const FIN_BANDS: { k: keyof RiskDist; lo: number; hi: number }[] = [
   { k: 'LOW', lo: 0, hi: 35 },
   { k: 'MEDIUM', lo: 35, hi: 52 },
@@ -15,7 +15,7 @@ const FIN_BANDS: { k: keyof RiskDist; lo: number; hi: number }[] = [
   { k: 'CRITICAL', lo: 68, hi: 100.001 },
 ]
 
-/** Aligned with analytics/geopolitical_risk.py GEO_RISK_LEVELS (fallback when level missing) */
+/** Fallback when `geopolitical_risk_level` is missing. Cohort mode uses server-assigned levels + meta.cohort_risk_bands. */
 const GEO_BANDS: { k: keyof RiskDist; lo: number; hi: number }[] = [
   { k: 'LOW', lo: 0, hi: 20 },
   { k: 'MEDIUM', lo: 20, hi: 35 },
