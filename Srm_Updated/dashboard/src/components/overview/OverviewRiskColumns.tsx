@@ -343,6 +343,8 @@ function TopSuppliersList({
   title,
   fetchAlternates = false,
   subKpiSpec,
+  /** When true (e.g. geo pillar), badge shows CRITICAL for this “worst suppliers in view” strip — independent of cohort bands. */
+  showTopAsCritical = false,
 }: {
   rows: SupplierRow[]
   scoreKey: keyof SupplierRow
@@ -352,6 +354,7 @@ function TopSuppliersList({
   fetchAlternates?: boolean
   /** When set, show component sub-scores for this pillar under each supplier. */
   subKpiSpec?: TopSupplierSubKpiSpec
+  showTopAsCritical?: boolean
 }) {
   const sorted = useMemo(() => {
     return [...rows]
@@ -417,7 +420,8 @@ function TopSuppliersList({
         <div className="space-y-2">
           {sorted.map((r, i) => {
             const score = Number(r[scoreKey] ?? 0)
-            const level = String(r[levelKey] ?? '').toUpperCase()
+            const stored = String(r[levelKey] ?? '').toUpperCase()
+            const level = showTopAsCritical ? 'CRITICAL' : stored
             const levelCls =
               level === 'CRITICAL'
                 ? 'bg-rose-100 text-rose-800'
@@ -440,7 +444,16 @@ function TopSuppliersList({
                     </p>
                     <p className="text-[10px] font-mono text-slate-400">{r.supplier_id}</p>
                   </div>
-                  <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold ${levelCls}`}>{level}</span>
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold ${levelCls}`}
+                    title={
+                      showTopAsCritical
+                        ? 'Worst suppliers in this view for this pillar — shown as CRITICAL in this list (cohort badge may differ)'
+                        : undefined
+                    }
+                  >
+                    {level}
+                  </span>
                   <span
                     className="shrink-0 text-[11px] font-bold tabular-nums"
                     style={{ color }}
@@ -1306,6 +1319,7 @@ export default function OverviewRiskColumns({
           title="Top geopolitical risk"
           fetchAlternates
           subKpiSpec={TOP_SUPPLIER_SUBKPI_BY_PILLAR.geopolitical}
+          showTopAsCritical
         />
 
         <PortfolioTrendChart metricKey="avg_geo" accent={ACCENT.geo} refreshKey={trendRefreshKey} />
